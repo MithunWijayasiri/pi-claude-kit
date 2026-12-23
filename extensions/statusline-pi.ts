@@ -6,7 +6,8 @@ import * as path from "node:path";
 
 interface GitInfo {
 	branch?: string;
-	changedFiles: number;
+	// Unset until `git status` succeeds, and again when it fails.
+	changedFiles?: number;
 	addedFiles: number;
 	deletedFiles: number;
 	// Unset without an upstream branch.
@@ -58,12 +59,13 @@ const SHORT_NAMES: Record<string, { provider: string; dropModelPrefix?: string }
 
 export default function statuslinePiExtension(pi: ExtensionAPI) {
 	let enabled = true;
-	let gitInfo: GitInfo = { changedFiles: 0, addedFiles: 0, deletedFiles: 0 };
+	let gitInfo: GitInfo = { addedFiles: 0, deletedFiles: 0 };
 	let refreshTimer: ReturnType<typeof setInterval> | undefined;
 	let lastGitRefresh = 0;
 	let lastPrRefresh = 0;
 	let lastPrBranch: string | undefined;
 	let gitRefreshInFlight = false;
+	let queuedRefresh: { forceGit: true; forcePr?: boolean } | undefined;
 	let renderRequested: (() => void) | undefined;
 	let responseSpeed: ResponseSpeedInfo | undefined;
 	let completedResponseSpeed = createEmptyResponseSpeedAggregate();
@@ -140,6 +142,7 @@ export default function statuslinePiExtension(pi: ExtensionAPI) {
 		requestRender();
 	});
 	pi.on("tool_result", async (_event, ctx) => {
+		if (!enabled || !ctx.hasUI) return;
 		void refreshGit(ctx.cwd, { forceGit: true }).then(requestRender);
 	});
 
@@ -205,7 +208,8 @@ export default function statuslinePiExtension(pi: ExtensionAPI) {
 					// No git line outside a repository.
 					const gitLine = branch ? [truncateToWidth(formatGitLine(theme, branch, gitInfo, separator), width)] : [];
 					const extensionStatuses = Array.from(footerData.getExtensionStatuses?.().values() ?? []).map((status) =>
-						truncateToWidth(status, width),
+						// Each entry must stay one row, or the renderer's row count drifts.
+						truncateToWidth(status.replace(/[\r\n\t]+/g, " "), width),
 					);
 
 					return [statusline, ...gitLine, ...extensionStatuses];
@@ -248,7 +252,10 @@ export default function statuslinePiExtension(pi: ExtensionAPI) {
 	async function refreshGit(cwd: string, options: { forceGit?: boolean; forcePr?: boolean } = {}): Promise<void> {
 		const now = Date.now();
 		if (!options.forceGit && now - lastGitRefresh < GIT_REFRESH_MS) return;
-		if (gitRefreshInFlight) return;
+		if (gitRefreshInFlight) {
+			if (options.forceGit) queuedRefresh = { forceGit: true, forcePr: options.forcePr || queuedRefresh?.forcePr };
+			return;
+		}
 		gitRefreshInFlight = true;
 		lastGitRefresh = now;
 
@@ -260,7 +267,7 @@ export default function statuslinePiExtension(pi: ExtensionAPI) {
 			const divergence = await runGit(cwd, ["rev-list", "--left-right", "--count", "@{upstream}...HEAD"]);
 			const [behind, ahead] = divergence ? divergence.split(/\s+/).map(Number) : [];
 		const lines = porcelain ? porcelain.split("\n").filter((line) => line.trim()) : [];
-		const changedFiles = lines.length;
+		const changedFiles = porcelain === undefined ? undefined : lines.length;
 
 		let addedFiles = 0;
 		let deletedFiles = 0;
@@ -292,6 +299,12 @@ export default function statuslinePiExtension(pi: ExtensionAPI) {
 		} finally {
 			gitRefreshInFlight = false;
 		}
+
+		if (queuedRefresh) {
+			const queued = queuedRefresh;
+			queuedRefresh = undefined;
+			await refreshGit(cwd, queued);
+		}
 	}
 
 	async function refreshPr(cwd: string, force = false): Promise<void> {
@@ -313,17 +326,17 @@ export default function statuslinePiExtension(pi: ExtensionAPI) {
 	}
 }
 
-function runGit(cwd: string, args: string[]): Promise<string> {
+function runGit(cwd: string, args: string[]): Promise<string | undefined> {
 	// Without the flag, `git status` takes index.lock and can collide with the user's git commands.
 	return runCmd("git", ["--no-optional-locks", ...args], cwd, 2_000);
 }
 
-// Async spawn; empty string on any failure.
-function runCmd(file: string, args: string[], cwd: string, timeoutMs: number): Promise<string> {
+// Async spawn; undefined on any failure.
+function runCmd(file: string, args: string[], cwd: string, timeoutMs: number): Promise<string | undefined> {
 	return new Promise((resolve) => {
 		execFile(file, args, { cwd, encoding: "utf8", timeout: timeoutMs }, (error, stdout) => {
 			if (error) {
-				resolve("");
+				resolve(undefined);
 				return;
 			}
 			resolve(String(stdout ?? "").trim());
@@ -333,12 +346,13 @@ function runCmd(file: string, args: string[], cwd: string, timeoutMs: number): P
 
 function getUsage(ctx: ExtensionContext): {
 	contextWindow: number;
-	usedTokens: number;
+	usedTokens?: number;
 	usedRatio: number;
 } {
 	const contextWindow = ctx.model?.contextWindow ?? 0;
-	const usedTokens = ctx.getContextUsage?.()?.tokens ?? 0;
-	const usedRatio = contextWindow > 0 ? Math.min(1, usedTokens / contextWindow) : 0;
+	// null after compaction, until the next reply reports usage.
+	const usedTokens = ctx.getContextUsage?.()?.tokens ?? undefined;
+	const usedRatio = contextWindow > 0 ? Math.min(1, (usedTokens ?? 0) / contextWindow) : 0;
 
 	return {
 		contextWindow,
@@ -372,7 +386,8 @@ function formatGitLine(
 	separator: string,
 ): string {
 	const branchText = theme.fg("mdLink", branch);
-	const changesColor = gitInfo.changedFiles > 0 ? "warning" : "dim";
+	const { changedFiles } = gitInfo;
+	const changesColor = changedFiles ? "warning" : "dim";
 	const hasAdded = gitInfo.addedFiles > 0;
 	const hasDeleted = gitInfo.deletedFiles > 0;
 	let changesText: string;
@@ -380,12 +395,10 @@ function formatGitLine(
 		const plus = hasAdded ? `+${gitInfo.addedFiles}` : "";
 		const minus = hasDeleted ? `-${gitInfo.deletedFiles}` : "";
 		const sep = plus && minus ? "/" : "";
-		const total = `${gitInfo.changedFiles} file${gitInfo.changedFiles === 1 ? "" : "s"}`;
+		const total = `${changedFiles} file${changedFiles === 1 ? "" : "s"}`;
 		changesText = theme.fg(changesColor, `[${total}, ${plus}${sep}${minus}]`);
-	} else if (gitInfo.changedFiles > 0) {
-		changesText = theme.fg(changesColor, `[${gitInfo.changedFiles}]`);
 	} else {
-		changesText = theme.fg("dim", "[0]");
+		changesText = theme.fg(changesColor, `[${changedFiles ?? "?"}]`);
 	}
 	const { ahead, behind, pr } = gitInfo;
 	const syncText =
@@ -404,7 +417,8 @@ function formatContextSection(
 	usage: ReturnType<typeof getUsage>,
 	cacheHit?: number,
 ): string {
-	const context = theme.fg(getContextColor(usage), `${compactNumber(usage.usedTokens)}/${compactNumber(usage.contextWindow)}`);
+	const used = usage.usedTokens === undefined ? "?" : compactNumber(usage.usedTokens);
+	const context = theme.fg(getContextColor(usage), `${used}/${compactNumber(usage.contextWindow)}`);
 	return cacheHit === undefined ? context : `${context} ${theme.fg("muted", `CH ${Math.round(cacheHit)}%`)}`;
 }
 
@@ -457,6 +471,7 @@ function formatSpeedSection(theme: ExtensionContext["ui"]["theme"], speed: Respo
 }
 
 function getContextColor(usage: ReturnType<typeof getUsage>): "success" | "warning" | "error" | "dim" {
+	if (usage.usedTokens === undefined) return "dim";
 	const ratio = usage.usedRatio;
 	if (ratio < 0.5) return "success";
 	if (ratio < 0.7) return "warning";

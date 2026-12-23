@@ -19,7 +19,7 @@ A [pi](https://pi.dev) package with the setup I use every day.
 | [`statusline-pi`](#statusline-pi) | Shows model, context, cost, speed and git status in the footer |
 | [`summarize`](#summarize) | Writes a structured summary when pi compacts a session |
 
-Themes: `amber-dusk`, `amethyst-night`, `cyber-neon` and `deep-ocean`, all dark. Switch with `/theme <name>`.
+Themes: `amber-dusk`, `amethyst-night`, `cyber-neon` and `deep-ocean`, all dark. To switch, open `/settings`, select **Theme** and pick one.
 
 ## Install
 
@@ -136,11 +136,11 @@ Protects `.env`, `.env.*` and `*.env` files in two layers:
 `.env.example`, `.env.sample` and `.env.template` stay readable. Run `/env-guard` to see what is protected.
 
 > [!WARNING]
-> This lowers the risk of leaking secrets, but is not a sandbox. It misses values shorter than 8 characters, values from files outside the working directory, and most transformed values. Commands you run yourself with `!` aren't covered.
+> This lowers the risk of leaking secrets, but is not a sandbox. It misses values shorter than 8 characters, common ones like `localhost`, values from files outside the working directory or past its first 5,000 folders, and most transformed values. Commands you run yourself with `!` aren't covered.
 
 ### protected-paths
 
-Blocks the `write` and `edit` tools on any path inside `.git` or `node_modules`. Shell commands aren't checked.
+Blocks the `write` and `edit` tools on any path inside `.git` or `node_modules`, including through symlinks. Shell commands aren't checked.
 
 ### read-binary-guard
 

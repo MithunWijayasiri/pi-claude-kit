@@ -14,7 +14,8 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, FileOperations, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { convertToLlm, serializeConversation } from "@earendil-works/pi-coding-agent";
 
-// Same cap as pi's default compaction, so the lists stay bounded in long sessions.
+// Bounds what the model sees. `details` keeps every path, so later compactions
+// still know what was omitted.
 const MAX_LISTED_FILES = 100;
 
 interface FileDetails {
@@ -125,21 +126,21 @@ function byLastTouch(paths: string[]): string[] {
 }
 
 function mergeFileLists(...lists: FileDetails[]): { details: FileDetails; text: string } {
-	const modified = byLastTouch(lists.flatMap((list) => list.modifiedFiles));
-	const read = byLastTouch(lists.flatMap((list) => list.readFiles)).filter((file) => !modified.includes(file));
-	const details = { readFiles: read.slice(-MAX_LISTED_FILES), modifiedFiles: modified.slice(-MAX_LISTED_FILES) };
+	const everModified = new Set(lists.flatMap((list) => list.modifiedFiles));
+	// Reading a modified file again counts as a touch.
+	const modified = byLastTouch(
+		lists.flatMap((list) => [...list.readFiles.filter((file) => everModified.has(file)), ...list.modifiedFiles]),
+	);
+	const read = byLastTouch(lists.flatMap((list) => list.readFiles)).filter((file) => !everModified.has(file));
 
-	const sections = [
-		formatFileList("read-files", details.readFiles, read.length),
-		formatFileList("modified-files", details.modifiedFiles, modified.length),
-	].filter(Boolean);
-	return { details, text: sections.length === 0 ? "" : `\n\n${sections.join("\n\n")}` };
+	const sections = [formatFileList("read-files", read), formatFileList("modified-files", modified)].filter(Boolean);
+	return { details: { readFiles: read, modifiedFiles: modified }, text: sections.length === 0 ? "" : `\n\n${sections.join("\n\n")}` };
 }
 
-function formatFileList(tag: string, kept: string[], total: number): string {
-	if (kept.length === 0) return "";
-	const lines = [...kept].sort();
-	if (total > kept.length) lines.push(`[${total - kept.length} older files omitted]`);
+function formatFileList(tag: string, files: string[]): string {
+	if (files.length === 0) return "";
+	const lines = files.slice(-MAX_LISTED_FILES).sort();
+	if (files.length > lines.length) lines.push(`[${files.length - lines.length} older files omitted]`);
 	return `<${tag}>\n${lines.join("\n")}\n</${tag}>`;
 }
 
@@ -173,7 +174,8 @@ export default function (pi: ExtensionAPI) {
 		}
 
 		try {
-			const response = await ctx.modelRegistry.complete(
+			// Not `complete`: only the simple API routes virtual models and fits maxTokens to the context window.
+			const stream = ctx.modelRegistry.streamSimple(
 				model,
 				{
 					systemPrompt: SYSTEM_PROMPT,
@@ -187,6 +189,7 @@ export default function (pi: ExtensionAPI) {
 				},
 				{ signal, cacheRetention: "none", sessionId: randomUUID() },
 			);
+			const response = await stream.result();
 
 			// A truncated or tool-calling response must not become a session checkpoint.
 			if (response.stopReason === "length" || response.stopReason === "error") {

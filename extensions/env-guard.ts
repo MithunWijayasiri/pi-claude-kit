@@ -21,19 +21,22 @@
  * Values: every value in every protected env file (>= MIN_SECRET_LENGTH), plus
  * process.env values whose key looks secret-ish, plus each value's base64 form.
  *
- * Remaining gaps: values shorter than MIN_SECRET_LENGTH; values from files that
- * do not follow env naming or live outside cwd; values transformed before output
- * (hex, reversed, split across lines) other than base64; shell commands the user
- * runs themselves with `!`.
+ * Remaining gaps: values shorter than MIN_SECRET_LENGTH; COMMON_VALUE matches;
+ * values from files that do not follow env naming, live outside cwd, or lie past
+ * the first MAX_SCAN_DIRS directories (nearest first); values transformed before
+ * output (hex, reversed, split across lines) other than base64; shell commands
+ * the user runs themselves with `!`.
  */
 
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { followLinks, resolveToolPath } from "./lib/tool-path.ts";
 
 const REDACTED = "[REDACTED]";
 const MIN_SECRET_LENGTH = 8;
-const MAX_SCAN_DEPTH = 3;
+// Bounds the scan when cwd is something huge, such as the home directory.
+const MAX_SCAN_DIRS = 5_000;
 const RESCAN_INTERVAL_MS = 30_000;
 const SKIP_DIRS = new Set(["node_modules", ".git"]);
 
@@ -52,10 +55,18 @@ const SAFE_KEYS = new Set([
   "TERM_PROGRAM", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "HOSTNAME",
 ]);
 
+// Ordinary config values. Redacting them would rewrite unrelated source text, and
+// an edit based on that text would fail or save the placeholder.
+const COMMON_VALUE =
+  /^(development|production|password|postgres|postgresql|disabled|(https?:\/\/)?(localhost|127\.0\.0\.1)(:\d+)?\/?)$/i;
+
 const SECRET_KEY = /(KEY|TOKEN|SECRET|PASS|PWD|AUTH|CREDENTIAL|PRIVATE|CONN)/i;
 
 // KEY=value lines, with optional `export` prefix.
 const ENV_LINE = /^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_.-]*)(\s*=\s*)(.*?)(\s*)$/;
+// Env file entry. A quoted value may span lines; an unquoted one runs to the line end.
+const ENV_FILE_ENTRY =
+  /^[^\S\n]*(?:export[^\S\n]+)?[A-Za-z_][\w.-]*[^\S\n]*=[^\S\n]*(?:"((?:\\[\s\S]|[^"\\])*)"|'([^']*)'|`([^`]*)`|(.*))/gm;
 // PowerShell `dir env:` output row: NAME <2+ spaces> VALUE.
 const PS_TABLE_ROW = /^(\s*)([A-Za-z_][\w.-]*)(\s{2,})(\S.*?)(\s*)$/;
 
@@ -91,48 +102,36 @@ function isProtectedName(name: string): boolean {
   return name.startsWith(".env") || name.includes(".env.") || name.endsWith(".env");
 }
 
-// A `<name>.env` token is a secret path only if a file is actually there:
-// `process.env` / `import.meta.env` are identifiers, not paths. Shell-expanded
-// and globbed tokens cannot be resolved, so those fail closed.
-function envSuffixedFileExists(rawPath: string, cwd: string): boolean {
-  const target = rawPath.slice(rawPath.lastIndexOf("=") + 1);
+// A `<name>.env` or `<name>.env.<x>` token is a secret path only if a file is
+// actually there: `process.env.PORT` / `import.meta.env` are identifiers, not
+// paths. Shell-expanded and globbed tokens cannot be resolved, so those fail closed.
+function envTokenIsFile(token: string, cwd: string): boolean {
+  const target = token.slice(token.lastIndexOf("=") + 1);
+  if (normalizeBasename(target).startsWith(".env")) return true;
   if (target.includes("$") || /[*?[]/.test(target)) return true;
-  try {
-    return existsSync(isAbsolute(target) ? target : resolve(cwd, target));
-  } catch {
-    return true;
-  }
+  return existsSync(resolve(cwd, target));
 }
 
 // Protected: .env, .env.local, .env.development, ..., *.env
 // Not protected: .env.example / .env.sample / .env.template
-// `cwd` is only passed for shell tokens, where an unresolved `<name>.env` may be
-// a source identifier rather than a path. File tools always name real paths.
+// `cwd` is only passed for shell tokens, where an unresolved name may be a source
+// identifier rather than a path. File tools always name real paths.
 function isProtectedEnvPath(rawPath: unknown, cwd?: string): boolean {
   if (typeof rawPath !== "string" || rawPath.length === 0) return false;
   const name = normalizeBasename(rawPath);
   if (!isProtectedName(name)) return false;
-  if (!name.startsWith(".env") && name.endsWith(".env")) {
-    return cwd === undefined || envSuffixedFileExists(rawPath, cwd);
-  }
-  return true;
+  return cwd === undefined || name.startsWith(".env") || envTokenIsFile(rawPath, cwd);
 }
 
-// Symlinked paths can hide a protected basename; resolve when the file exists.
+// Symlinked paths can hide a protected basename.
 function isProtectedRealPath(rawPath: string, cwd: string): boolean {
-  if (isProtectedEnvPath(rawPath)) return true;
-  try {
-    const full = isAbsolute(rawPath) ? rawPath : resolve(cwd, rawPath);
-    if (!existsSync(full)) return false;
-    return isProtectedEnvPath(realpathSync(full));
-  } catch {
-    return false;
-  }
+  const path = resolveToolPath(rawPath, cwd);
+  return isProtectedEnvPath(path) || isProtectedEnvPath(followLinks(path));
 }
 
 const GLOB_CACHE = new Map<string, RegExp>();
 
-// Minimal glob -> RegExp: `*`, `?`, `**`, `{a,b}`, `[abc]`. No dependency, and no
+// Minimal basename glob -> RegExp: `*`, `?`, `{a,b}`, `[abc]`. No dependency, and no
 // reliance on `path.matchesGlob`, which pi's bundled node typings do not declare.
 function globToRegExp(glob: string): RegExp {
   const cached = GLOB_CACHE.get(glob);
@@ -141,17 +140,9 @@ function globToRegExp(glob: string): RegExp {
   for (let i = 0; i < glob.length; i++) {
     const ch = glob[i];
     if (ch === "*") {
-      if (glob[i + 1] === "*") {
-        i++;
-        if (glob[i + 1] === "/") {
-          i++;
-          out += "(?:.*/)?";
-        } else {
-          out += ".*";
-        }
-      } else {
-        out += "[^/]*";
-      }
+      // One quantifier per run of stars: adjacent ones backtrack exponentially.
+      while (glob[i + 1] === "*") i++;
+      out += "[^/]*";
       continue;
     }
     if (ch === "?") {
@@ -182,12 +173,15 @@ function globToRegExp(glob: string): RegExp {
   return re;
 }
 
-// A glob that could expand to a protected file: .e*, .en*, .?nv, .*, .env{,.example}
+const GLOB_CHARS = /[*?[{]/;
+
+// A glob that could expand to a protected file: .e*, .en*, .?nv, .env{,.example}
 function globTargetsEnv(glob: string): boolean {
-  if (!/[*?[{]/.test(glob)) return isProtectedEnvPath(glob);
+  if (!GLOB_CHARS.test(glob)) return isProtectedEnvPath(glob);
   const name = basenameOf(glob);
-  // Pure metacharacter segments (`**`, `*`, `env/**`) say nothing about env.
-  if (name.replace(/[*?[\]!{}]/g, "").length === 0) return false;
+  // Segments of only metacharacters and dots (`**`, `env/**`, `*.*`, the regex `.*`)
+  // say nothing about env. Value redaction covers `cat .*`.
+  if (name.replace(/[*?[\]!{}.]/g, "").length === 0) return false;
   const re = globToRegExp(name);
   return ENV_NAME_SAMPLES.some((sample) => re.test(sample));
 }
@@ -201,7 +195,7 @@ function bashTouchesEnv(command: unknown, cwd: string = process.cwd()): boolean 
   for (const token of tokens) {
     const cleaned = token.replace(/[;,:'"]+$/g, "");
     if (isProtectedEnvPath(cleaned, cwd)) return true;
-    if (globTargetsEnv(cleaned)) return true;
+    if (GLOB_CHARS.test(cleaned) && globTargetsEnv(cleaned)) return true;
   }
   return false;
 }
@@ -270,17 +264,9 @@ let secretValues: string[] = [];
 let watchedMtimes = new Map<string, number>();
 let lastScan = 0;
 
-function unquote(value: string): string {
-  const first = value[0];
-  if ((first === '"' || first === "'") && value.endsWith(first) && value.length > 1) {
-    return value.slice(1, -1);
-  }
-  return value;
-}
-
 function addSecret(target: Set<string>, value: string): void {
   if (value.length < MIN_SECRET_LENGTH) return;
-  if (value === REDACTED) return;
+  if (value === REDACTED || COMMON_VALUE.test(value)) return;
   target.add(value);
   target.add(Buffer.from(value).toString("base64"));
 }
@@ -292,39 +278,47 @@ function parseEnvFile(path: string, into: Set<string>): void {
   } catch {
     return;
   }
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
-    const m = ENV_LINE.exec(line);
-    if (!m) continue;
-    const value = unquote(m[4].trim());
-    if (value.length === 0) continue;
+  for (const [, double, single, backtick, bare] of text.matchAll(ENV_FILE_ENTRY)) {
+    const value = double ?? single ?? backtick ?? bare.replace(/\s+#.*$/, "").trim();
     addSecret(into, value);
+    // Each line too: tools can print part of a multi-line value, and apps expand `\n`.
+    // PEM boundary lines are not secret.
+    for (const line of value.split(/\\n|\r?\n/)) {
+      if (!line.startsWith("-----")) addSecret(into, line.trim());
+    }
   }
 }
 
-function collectFromEnvFiles(dir: string, depth: number, into: Set<string>): void {
-  let entries;
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (const entry of entries) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (depth < MAX_SCAN_DEPTH && !SKIP_DIRS.has(entry.name)) {
-        collectFromEnvFiles(full, depth + 1, into);
-      }
-      continue;
-    }
-    if (!entry.isFile() || !isProtectedEnvPath(entry.name)) continue;
+// Breadth-first, so the MAX_SCAN_DIRS bound drops the deepest directories.
+function collectFromEnvFiles(root: string, into: Set<string>): void {
+  const dirs = [root];
+  for (let i = 0; i < dirs.length && i < MAX_SCAN_DIRS; i++) {
+    const dir = dirs[i];
+    let entries;
     try {
-      watchedMtimes.set(full, statSync(full).mtimeMs);
+      // A directory's mtime changes when an env file is added to it.
+      watchedMtimes.set(dir, statSync(dir).mtimeMs);
+      entries = readdirSync(dir, { withFileTypes: true });
     } catch {
       continue;
     }
-    parseEnvFile(full, into);
+    for (const entry of entries) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIP_DIRS.has(entry.name)) dirs.push(full);
+        continue;
+      }
+      if (!isProtectedEnvPath(entry.name)) continue;
+      try {
+        // statSync follows symlinks, unlike `entry`.
+        const stats = statSync(full);
+        if (!stats.isFile()) continue;
+        watchedMtimes.set(full, stats.mtimeMs);
+      } catch {
+        continue;
+      }
+      parseEnvFile(full, into);
+    }
   }
 }
 
@@ -353,7 +347,7 @@ function refreshSecrets(cwd: string, force = false): void {
   lastScan = now;
   watchedMtimes = new Map();
   const collected = new Set<string>();
-  collectFromEnvFiles(cwd, 0, collected);
+  collectFromEnvFiles(cwd, collected);
   collectFromProcessEnv(collected);
   secretValues = [...collected].sort((a, b) => b.length - a.length);
 }
@@ -369,6 +363,15 @@ function redactValues(text: string): { text: string; count: number } {
     }
   }
   return { text: out, count };
+}
+
+function mapStrings(value: unknown, fn: (text: string) => string): unknown {
+  if (typeof value === "string") return fn(value);
+  if (Array.isArray(value)) return value.map((item) => mapStrings(item, fn));
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapStrings(item, fn)]));
+  }
+  return value;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -445,32 +448,40 @@ export default function (pi: ExtensionAPI) {
     refreshSecrets(ctx.cwd);
 
     const isShell = event.toolName === "bash" || event.toolName === "powershell";
-    const isPowerShellDump =
-      event.toolName === "powershell" &&
-      isEnvDump((event.input as { command?: unknown } | undefined)?.command) &&
-      isPowerShellEnvDump(String((event.input as { command?: unknown }).command));
+    const command = (event.input as { command?: unknown } | undefined)?.command;
+    const isDump = isShell && isEnvDump(command);
+    const isPowerShellDump = isDump && event.toolName === "powershell" && isPowerShellEnvDump(String(command));
 
     let total = 0;
-    const patched = event.content.map((block) => {
-      if (block.type !== "text" || typeof block.text !== "string") return block;
-      let text = block.text;
-      if (isShell && isEnvDump((event.input as { command?: unknown } | undefined)?.command)) {
+    const redact = (input: string): string => {
+      let text = input;
+      if (isDump) {
         const scrubbed = scrubEnvDump(text, isPowerShellDump);
         text = scrubbed.text;
         total += scrubbed.count;
       }
       const redacted = redactValues(text);
       total += redacted.count;
-      return { ...block, text: redacted.text };
-    });
+      return redacted.text;
+    };
+
+    const patched = event.content.map((block) =>
+      block.type === "text" && typeof block.text === "string" ? { ...block, text: redact(block.text) } : block,
+    );
+    const contentTotal = total;
+    // Codemode scripts receive this instead of `content`, and it can hold more output.
+    const structuredContent = mapStrings(event.structuredContent, redact) as typeof event.structuredContent;
 
     if (total === 0) return undefined;
 
     const first = patched[0];
-    if (first && first.type === "text") {
-      patched[0] = { ...first, text: `${NOTICE} (${total} value${total === 1 ? "" : "s"})\n\n${first.text}` };
+    if (contentTotal > 0 && first && first.type === "text") {
+      patched[0] = {
+        ...first,
+        text: `${NOTICE} (${contentTotal} value${contentTotal === 1 ? "" : "s"})\n\n${first.text}`,
+      };
     }
-    return { content: patched };
+    return { content: patched, structuredContent };
   });
 
   pi.registerCommand("env-guard", {

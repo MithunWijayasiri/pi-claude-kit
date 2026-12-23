@@ -6,6 +6,15 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { followLinks, resolveToolPath } from "./lib/tool-path.ts";
+
+const PROTECTED_DIRS = [".git", "node_modules"];
+
+// Lowercased: Windows and default macOS filesystems resolve `.GIT` to `.git`.
+function isInProtectedDir(path: string): boolean {
+	const segments = path.toLowerCase().split(/[\\/]/);
+	return PROTECTED_DIRS.some((dir) => segments.includes(dir));
+}
 
 export default function (pi: ExtensionAPI) {
 	pi.on("tool_call", async (event, ctx) => {
@@ -18,14 +27,9 @@ export default function (pi: ExtensionAPI) {
 			return undefined;
 		}
 
-		// Normalize separators so segment checks work on Windows and POSIX.
-		const normalized = rawPath.replace(/\\/g, "/");
-		const segments = normalized.split("/").filter((s) => s.length > 0);
-		const isProtected =
-			segments.includes(".git") ||
-			segments.includes("node_modules");
-
-		if (isProtected) {
+		// Both forms: a link can lead into a protected directory, or out of node_modules.
+		const path = resolveToolPath(rawPath, ctx.cwd);
+		if (isInProtectedDir(path) || isInProtectedDir(followLinks(path))) {
 			if (ctx.hasUI) {
 				ctx.ui.notify(`Blocked write to protected path: ${rawPath}`, "warning");
 			}

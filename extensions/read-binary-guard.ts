@@ -25,21 +25,20 @@ import {
 	detectSupportedImageMimeTypeFromFile,
 	formatSize,
 	type ReadToolDetails,
+	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { constants } from "node:fs";
 import { access, readFile } from "node:fs/promises";
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
-// Magic bytes checked before NUL and UTF-8 rules, so archives and documents
-// get a type name instead of a bare "binary file". PDF in particular is valid
-// ASCII at the head, so it would otherwise pass as text.
+// Names a file already known to be binary. Not proof on its own: `MZ` and `BZh`
+// are also how a text file can start.
 function magicType(buffer: Buffer): string | undefined {
 	if (buffer.length >= 2 && buffer[0] === 0x4d && buffer[1] === 0x5a) return "Windows PE (.exe/.dll)";
 	if (buffer.length >= 4 && buffer[0] === 0x7f && buffer[1] === 0x45 && buffer[2] === 0x4c && buffer[3] === 0x46) return "ELF binary";
 	if (buffer.length >= 4 && buffer[0] === 0xca && buffer[1] === 0xfe && buffer[2] === 0xba && buffer[3] === 0xbe) return "Mach-O binary";
 	if (buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04) return "ZIP archive (.zip/.jar/.docx/.xlsx)";
-	if (buffer.length >= 5 && buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46 && buffer[4] === 0x2d) return "PDF document";
 	if (buffer.length >= 2 && buffer[0] === 0x1f && buffer[1] === 0x8b) return "gzip archive";
 	if (buffer.length >= 3 && buffer[0] === 0x42 && buffer[1] === 0x5a && buffer[2] === 0x68) return "bzip2 archive";
 	if (buffer.length >= 6 && buffer[0] === 0x37 && buffer[1] === 0x7a && buffer[2] === 0xbc && buffer[3] === 0xaf && buffer[4] === 0x27 && buffer[5] === 0x1c) return "7z archive";
@@ -52,26 +51,27 @@ function binaryReason(buffer: Buffer): string | undefined {
 	if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) return "UTF-16 LE text";
 	if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) return "UTF-16 BE text";
 
-	const magic = magicType(buffer);
-	if (magic) return magic;
+	// PDF can be valid ASCII throughout, so it would otherwise pass as text.
+	if (buffer.toString("latin1", 0, 5) === "%PDF-") return "PDF document";
 
-	if (buffer.includes(0)) return "binary file";
+	if (buffer.includes(0)) return magicType(buffer) ?? "binary file";
 
 	try {
 		utf8.decode(buffer);
 	} catch {
-		return "non-UTF-8 text or binary";
+		return magicType(buffer) ?? "non-UTF-8 text or binary";
 	}
 	return undefined;
 }
 
 // Type hints avoid `strings`, which Git Bash does not ship.
 function skipMessage(type: string, size: number, path: string): string {
+	const quoted = `'${path.replaceAll("'", "'\\''")}'`;
 	const hint = type.startsWith("UTF-16")
-		? `bash: \`iconv -f UTF-16 -t UTF-8 ${path}\``
+		? `bash: \`iconv -f UTF-16 -t UTF-8 ${quoted}\``
 		: type.startsWith("ZIP")
-			? `bash: \`unzip -l ${path}\``
-			: `bash: \`file ${path}\`, \`xxd ${path} | head\``;
+			? `bash: \`unzip -l ${quoted}\``
+			: `bash: \`file ${quoted}\`, \`xxd ${quoted} | head\``;
 	return `Skipped ${type} (${formatSize(size)}): ${path}\nNot shown to save context.\n${hint}`;
 }
 
@@ -90,7 +90,9 @@ export default function (pi: ExtensionAPI) {
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
 			let skipped = "";
 			const imagePaths = new Set<string>();
+			const settings = SettingsManager.create(ctx.cwd, undefined, { projectTrusted: ctx.isProjectTrusted() });
 			const tool = createReadToolDefinition(ctx.cwd, {
+				autoResizeImages: settings.getImageAutoResize(),
 				operations: {
 					// All three are needed: passing `operations` replaces the built-in's
 					// defaults wholesale, so an omitted detectImageMimeType makes images
