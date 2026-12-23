@@ -15,7 +15,8 @@ export function resolveToolPath(rawPath: string, cwd: string): string {
 	if (process.platform === "win32" && !path.includes("\\")) {
 		path = path.replace(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?=\/|$)/i, "$1:/");
 	}
-	path = path.replace(/^~(?=$|[\\/])/, () => homedir());
+	// `~\` is a literal name on POSIX.
+	path = path.replace(process.platform === "win32" ? /^~(?=$|[\\/])/ : /^~(?=$|\/)/, () => homedir());
 	if (path.startsWith("file://")) path = fileURLToPath(path);
 	return resolve(cwd, path);
 }

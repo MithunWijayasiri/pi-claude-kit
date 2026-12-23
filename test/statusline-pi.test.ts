@@ -53,8 +53,8 @@ function repo(): string {
 
 // git logs every command it runs here.
 const trace = path.join(plainDir(), "trace.log");
-process.env.GIT_TRACE = trace;
-const statusRuns = () => (fs.readFileSync(trace, "utf8").match(/built-in: git status/g) ?? []).length;
+process.env.GIT_TRACE2 = trace;
+const statusRuns = () => (fs.readFileSync(trace, "utf8").match(/ start .*--no-optional-locks status/g) ?? []).length;
 
 test("a failed git status shows ?, not a clean tree", async (t) => {
 	const { handlers, ctx, rendered, lines } = setup(t, { cwd: plainDir() });
@@ -87,6 +87,20 @@ test("a disabled footer does not run git on tool results", async (t) => {
 	await new Promise((resolve) => setTimeout(resolve, 500));
 	assert.equal(statusRuns(), before);
 });
+
+for (const teardown of ["toggle", "shutdown"]) {
+	test(`a queued refresh is dropped on ${teardown}`, async (t) => {
+		const before = statusRuns();
+		// Not a repository, so no slow `gh` call delays the queued refresh.
+		const { handlers, commands, ctx } = setup(t, { cwd: plainDir() });
+		await handlers.session_start({}, ctx); // starts the refresh
+		void handlers.tool_result({}, ctx); // queues another
+		if (teardown === "toggle") await commands["statusline-pi"]({}, ctx);
+		else await handlers.session_shutdown({}, ctx);
+		await new Promise((resolve) => setTimeout(resolve, 2_000));
+		assert.equal(statusRuns() - before, 1);
+	});
+}
 
 test("unknown context usage shows ?, and a measured zero shows 0", (t) => {
 	const cwd = plainDir();

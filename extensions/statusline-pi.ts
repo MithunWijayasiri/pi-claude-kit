@@ -81,6 +81,7 @@ export default function statuslinePiExtension(pi: ExtensionAPI) {
 	pi.on("session_shutdown", async () => {
 		if (refreshTimer) clearInterval(refreshTimer);
 		refreshTimer = undefined;
+		queuedRefresh = undefined;
 		renderRequested = undefined;
 		resetResponseSpeed();
 	});
@@ -226,6 +227,7 @@ export default function statuslinePiExtension(pi: ExtensionAPI) {
 	function unmount(ctx: ExtensionContext): void {
 		if (refreshTimer) clearInterval(refreshTimer);
 		refreshTimer = undefined;
+		queuedRefresh = undefined;
 		renderRequested = undefined;
 		ctx.ui.setFooter(undefined);
 	}
