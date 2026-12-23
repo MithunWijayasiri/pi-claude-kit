@@ -68,9 +68,6 @@ Use `[]` to load none of a type, such as `"themes": []`.
 
 </details>
 
-> [!NOTE]
-> This repo was called `pi-claude-kit`. If you installed it under that name, run `pi remove git:github.com/MithunWijayasiri/pi-claude-kit`, then install `pi-kit`.
-
 ## Extensions
 
 ### claude-kit
