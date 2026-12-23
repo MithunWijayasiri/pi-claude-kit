@@ -288,6 +288,9 @@ export default function claudeKit(pi: ExtensionAPI) {
 	let rules: Rule[] = [];
 	let rulesSectionText = "";
 	const injectedRules = new Set<string>();
+	// Matched but not yet delivered: a nested result (codemode etc.) goes to the
+	// calling tool, not the model, so its rules ride on the next top-level result.
+	let pending: { rule: Rule; rel: string }[] = [];
 
 	pi.on("resources_discover", async (event) => {
 		const root = findProjectRoot(event.cwd);
@@ -303,6 +306,7 @@ export default function claudeKit(pi: ExtensionAPI) {
 		projectRoot = findProjectRoot(ctx.cwd);
 		sessionCwd = canonical(ctx.cwd);
 		injectedRules.clear();
+		pending = [];
 
 		const userRules = loadRules(path.join(os.homedir(), ".claude", "rules"), "~/.claude/rules");
 		const projectRules = projectRoot
@@ -328,13 +332,8 @@ export default function claudeKit(pi: ExtensionAPI) {
 		}
 	});
 
-	// Lazy rules auto-inject into the first read/edit/write of a matching file
-	const lazyHandler = async (event: ToolResultEvent) => {
+	const queueMatches = (event: ToolResultEvent) => {
 		if (event.toolName !== "read" && event.toolName !== "edit" && event.toolName !== "write") {
-			return;
-		}
-		// Nested results (codemode etc.) go to the calling tool, not the model
-		if (event.parentToolCallId) {
 			return;
 		}
 		if (event.isError || !projectRoot) {
@@ -357,20 +356,26 @@ export default function claudeKit(pi: ExtensionAPI) {
 				!injectedRules.has(r.absPath) &&
 				r.globs.some((g) => path.matchesGlob(rel, g)),
 		);
-		if (matches.length === 0) {
+		for (const rule of matches) {
+			injectedRules.add(rule.absPath);
+			pending.push({ rule, rel });
+		}
+	};
+
+	// Lazy rules auto-inject on the first read/edit/write of a matching file
+	const lazyHandler = async (event: ToolResultEvent) => {
+		queueMatches(event);
+		if (event.parentToolCallId || pending.length === 0) {
 			return;
 		}
 
-		for (const rule of matches) {
-			injectedRules.add(rule.absPath);
-		}
-
-		const blocks = matches
+		const blocks = pending
 			.map(
-				(r) =>
-					`[claude-kit] Rule ${r.displayPath} applies to \`${rel}\`. Follow it:\n\n${r.body.trim()}`,
+				({ rule, rel }) =>
+					`[claude-kit] Rule ${rule.displayPath} applies to \`${rel}\`. Follow it:\n\n${rule.body.trim()}`,
 			)
 			.join("\n\n");
+		pending = [];
 		const note: { type: "text"; text: string } = {
 			type: "text",
 			text: `\n\n---\n${blocks}\n---`,
@@ -386,10 +391,10 @@ export default function claudeKit(pi: ExtensionAPI) {
 
 	// Compaction or branch switches may drop injected rule text from context;
 	// allow re-injection
-	pi.on("session_compact", async () => {
+	const forgetInjected = async () => {
 		injectedRules.clear();
-	});
-	pi.on("session_tree", async () => {
-		injectedRules.clear();
-	});
+		pending = [];
+	};
+	pi.on("session_compact", forgetInjected);
+	pi.on("session_tree", forgetInjected);
 }

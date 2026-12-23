@@ -185,14 +185,17 @@ const r6 = await readResult("dashboard.ts");
 const text6 = r6?.content.map((c) => c.text).join("") ?? "";
 check("#3 rule re-injects after compaction", text6.includes("Lazy body content."));
 
-// 12. round 3: nested tool results skipped and don't consume the slot
+// 12. nested tool results: left untouched, rule delivered on the calling tool's result
 const rNested = await handlers["tool_result"]({
 	toolName: "read", toolCallId: "t4/1", parentToolCallId: "t4", input: { path: path.join(proj, "src", "b.tsx") },
 	content: [{ type: "text", text: "X" }], isError: false,
 } as never) as unknown;
-check("#nested result skipped", rNested === undefined);
-const rDirect = await readResult(path.join(proj, "src", "b.tsx"));
-check("#nested result doesn't consume slot", (rDirect?.content.map((c) => c.text).join("") ?? "").includes("Inline body."));
+check("#nested result left untouched", rNested === undefined);
+const rParent = (await handlers["tool_result"]({
+	toolName: "codemode", toolCallId: "t4", input: {}, content: [{ type: "text", text: "SCRIPT OUTPUT" }], isError: false,
+} as never)) as { content: { type: string; text: string }[] } | undefined;
+check("#nested rule delivered on parent result", (rParent?.content.map((c) => c.text).join("") ?? "").includes("Inline body."));
+check("#nested rule delivered once", (await readResult(path.join(proj, "src", "b.tsx"))) === undefined);
 
 // 13. round 3: re-inject after tree/branch navigation
 await handlers["session_tree"]({} as never);
