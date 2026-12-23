@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  push:
+    branches: [master]
+
+concurrency: release
+
+permissions:
+  contents: write # tag and GitHub release
+  id-token: write # npm trusted publishing
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+
+      # A GitHub release for the current version means there is nothing to do.
+      - id: check
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.check.outputs.new == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - if: steps.check.outputs.new == 'true'
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+
+      # Skips a version already on npm, so a failed run can be re-run.
+      - if: steps.check.outputs.new == 'true'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          if [ -z "$(npm view "pi-kit@$VERSION" version 2> /dev/null)" ]; then
+            npm publish --access public
+          fi
+
+      - if: steps.check.outputs.new == 'true'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          git archive --prefix="pi-kit-$VERSION/" -o "pi-kit-$VERSION.zip" HEAD extensions themes package.json README.md LICENSE
+          gh release create "v$VERSION" "pi-kit-$VERSION.zip" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes

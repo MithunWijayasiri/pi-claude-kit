@@ -11,6 +11,10 @@
 		"skills"
 	],
 	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/MithunWijayasiri/pi-kit.git"
+	},
 	"type": "module",
 	"files": [
 		"extensions",

@@ -23,21 +23,33 @@ Themes: `amber-dusk`, `amethyst-night`, `cyber-neon` and `deep-ocean`, all dark.
 
 ## Install
 
-From GitHub:
+From npm:
+
+```bash
+pi install npm:pi-kit
+```
+
+Extensions run code on your machine, so read them before you install.
+
+To update to the latest release:
+
+```bash
+pi update --extensions
+```
+
+<details>
+<summary>Other sources</summary>
+
+From GitHub, to follow `master` including unreleased changes:
 
 ```bash
 pi install git:github.com/MithunWijayasiri/pi-kit
 ```
 
-Extensions run code on your machine, so read them before you install.
-
-<details>
-<summary>Other sources</summary>
-
-From npm, once the package is published:
+From a zip on the [releases page](https://github.com/MithunWijayasiri/pi-kit/releases), after you unzip it (replace `0.1.0` with your version). It doesn't update itself:
 
 ```bash
-pi install npm:pi-kit
+pi install ./pi-kit-0.1.0
 ```
 
 From a local checkout, while developing:
@@ -57,7 +69,7 @@ Filter the package in `~/.pi/agent/settings.json`. This example loads one extens
 {
   "packages": [
     {
-      "source": "git:github.com/MithunWijayasiri/pi-kit",
+      "source": "npm:pi-kit",
       "extensions": ["extensions/claude-kit.ts"]
     }
   ]
@@ -166,6 +178,14 @@ npm ci
 npm run typecheck
 npm test
 ```
+
+To release, bump the version in a pull request:
+
+```bash
+npm version patch --no-git-tag-version
+```
+
+After the merge, GitHub Actions publishes to npm and creates the tag and GitHub release with the zip.
 
 ## Credits
 
