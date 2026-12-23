@@ -1,28 +1,35 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MithunWijayasiri/pi-claude-kit/master/.github/banner.png" alt="pi-claude-kit" width="100%">
+  <img src="https://raw.githubusercontent.com/MithunWijayasiri/pi-kit/master/.github/banner.png" alt="pi-kit" width="100%">
 </p>
 
 <p align="center">
-Use your repo's <code>.claude/skills</code> and <code>.claude/rules</code> in pi. Rules load the same way they do in Claude Code.
+My extensions and themes for <a href="https://pi.dev">pi</a>.
 </p>
 
 ## Overview
 
-A [pi](https://pi.dev) package that reads Claude Code's project files, so the same `.claude/` setup works in both tools.
+A [pi](https://pi.dev) package with the setup I use every day.
 
-- Skills in `.claude/skills/` load as pi skills. The agent reads them like any other pi skill.
-- Rules in `.claude/rules/` load the same way as in Claude Code. A rule without `paths:` frontmatter is always on. A rule with `paths:` globs loads into context when the agent reads, edits, or writes a matching file.
-- User rules from `~/.claude/rules/` load before project rules.
+| Extension | What it does |
+|:--|:--|
+| [`claude-kit`](#claude-kit) | Uses your repo's `.claude/skills` and `.claude/rules` in pi |
+| [`env-guard`](#env-guard) | Keeps `.env` files and their secret values away from the model |
+| [`protected-paths`](#protected-paths) | Blocks `write` and `edit` inside `.git` and `node_modules` |
+| [`read-binary-guard`](#read-binary-guard) | Stops `read` from loading binary files into context |
+| [`statusline-pi`](#statusline-pi) | Shows model, context, cost, speed and git status in the footer |
+| [`summarize`](#summarize) | Writes a structured summary when pi compacts a session |
 
-pi loads `CLAUDE.md` itself, so it needs no setup.
+Themes: `amber-dusk`, `amethyst-night`, `cyber-neon` and `deep-ocean`, all dark. Switch with `/theme <name>`.
 
 ## Install
 
 From GitHub:
 
 ```bash
-pi install git:github.com/MithunWijayasiri/pi-claude-kit
+pi install git:github.com/MithunWijayasiri/pi-kit
 ```
+
+Extensions run code on your machine, so read them before you install.
 
 <details>
 <summary>Other sources</summary>
@@ -30,20 +37,52 @@ pi install git:github.com/MithunWijayasiri/pi-claude-kit
 From npm, once the package is published:
 
 ```bash
-pi install npm:pi-claude-kit
+pi install npm:pi-kit
 ```
 
 From a local checkout, while developing:
 
 ```bash
-pi install ./pi-claude-kit
+pi install ./pi-kit
 ```
 
 </details>
 
-## The rules model
+<details>
+<summary>Install only some of it</summary>
 
-Each rule is a markdown file in `.claude/rules/` or `~/.claude/rules/`. Its frontmatter sets when it loads:
+Filter the package in `~/.pi/agent/settings.json`. This example loads one extension and all themes:
+
+```json
+{
+  "packages": [
+    {
+      "source": "git:github.com/MithunWijayasiri/pi-kit",
+      "extensions": ["extensions/claude-kit.ts"]
+    }
+  ]
+}
+```
+
+Use `[]` to load none of a type, such as `"themes": []`.
+
+</details>
+
+> [!NOTE]
+> This repo was called `pi-claude-kit`. If you installed it under that name, run `pi remove git:github.com/MithunWijayasiri/pi-claude-kit`, then install `pi-kit`.
+
+## Extensions
+
+### claude-kit
+
+Reads Claude Code's project files, so the same `.claude/` setup works in both tools.
+
+- Skills in `.claude/skills/` load as pi skills.
+- Rules in `.claude/rules/` and `~/.claude/rules/` load the same way as in Claude Code. User rules load before project rules.
+
+pi loads `CLAUDE.md` itself, so it needs no setup.
+
+Each rule is a markdown file. Its frontmatter sets when it loads:
 
 ````markdown
 ---
@@ -62,11 +101,12 @@ Rule content applies only to files matching the globs above.
 | No `paths:` frontmatter | Always, inlined into the system prompt every session |
 | `paths:` globs | Lazily, appended to the result of the first `read`, `edit`, or `write` of a matching file |
 
-Each lazy rule injects once per session. Compaction and `/tree` branch switches reset this, so the rule injects again on the next matching file. The extension ignores every frontmatter key except `paths:`. Globs match against the path relative to the project root, the same as in Claude Code. `*.md` matches only files in the project root, `**/*.md` matches at any depth, and brace expansion like `*.{ts,tsx}` works.
+Each lazy rule injects once per session. Compaction and `/tree` branch switches reset this, so the rule injects again on the next matching file.
 
-## How it works
+<details>
+<summary>How it works</summary>
 
-The package is one extension, `extensions/claude-kit.ts`, that hooks these pi events:
+The extension hooks these pi events:
 
 1. `resources_discover` adds `<project>/.claude/skills/` to the paths pi searches for skills.
 2. `session_start` scans both rules directories and builds the rules section. A malformed `paths:` value throws an error.
@@ -74,14 +114,67 @@ The package is one extension, `extensions/claude-kit.ts`, that hooks these pi ev
 4. `tool_result` appends a lazy rule to the result of a `read`, `edit`, or `write` on a matching file. When another tool made the call (such as `codemode`), the rule is appended to the next top-level tool result.
 5. `session_compact` and `session_tree` clear the record of injected rules.
 
-The project root is the nearest parent directory that contains `.claude` or `.git`. The search stops at your home directory and never uses it as the root. Globs match relative to the project root.
+The project root is the nearest parent directory that contains `.claude` or `.git`. The search stops at your home directory and never uses it as the root.
 
-## Limitations
+The extension ignores every frontmatter key except `paths:`. Globs match against the path relative to the project root, the same as in Claude Code. `*.md` matches only files in the project root, `**/*.md` matches at any depth, and brace expansion like `*.{ts,tsx}` works.
+
+</details>
+
+<details>
+<summary>Limitations</summary>
 
 - pi loads `CLAUDE.md` itself and reads one context file per directory. If a directory has both `AGENTS.md` and `CLAUDE.md`, pi loads only `AGENTS.md`. pi doesn't follow `@import` directives and doesn't load `.claude/CLAUDE.md` or `CLAUDE.local.md`.
 - The extension loads project skills only, not `~/.claude/skills/`.
 - When the agent creates a new file, the rule arrives in the result of that `write`, after the file is written. It applies from the next edit onward.
 
+</details>
+
+### env-guard
+
+Protects `.env`, `.env.*` and `*.env` files in two layers:
+
+1. Blocks `read`, `write`, `edit`, `grep`, `ffgrep` and shell commands that target them.
+2. Redacts their values, and secret-looking environment variables, from every tool result.
+
+`.env.example`, `.env.sample` and `.env.template` stay readable. Run `/env-guard` to see what is protected.
+
+> [!WARNING]
+> This lowers the risk of leaking secrets, but is not a sandbox. It misses values shorter than 8 characters, values from files outside the working directory, and most transformed values. Commands you run yourself with `!` aren't covered.
+
+### protected-paths
+
+Blocks the `write` and `edit` tools on any path inside `.git` or `node_modules`. Shell commands aren't checked.
+
+### read-binary-guard
+
+Replaces the built-in `read` tool. For a binary or non-UTF-8 file, the model gets the file type, its size and a command to inspect it. Images and text files work as before.
+
+### statusline-pi
+
+Replaces the footer with:
+
+- Directory, model, thinking level, context use, cache hit rate, session cost and tokens per second.
+- In a git repository: branch, changed files, commits ahead and behind, and the pull request with its check status. The pull request needs the [`gh` CLI](https://cli.github.com).
+
+`/statusline-pi` turns it on or off. `/statusline-refresh` reloads the git and pull request data.
+
+### summarize
+
+Replaces the summary pi writes during compaction, both automatic and `/compact`. It keeps your requests, constraints, files, errors and pending tasks under fixed headings. If it fails, pi's default summary is used.
+
+## Development
+
+```bash
+npm ci
+npm run typecheck
+npm test
+```
+
+## Credits
+
+- `statusline-pi` comes from [luongnv89/pi-extensions](https://github.com/luongnv89/pi-extensions) (MIT).
+- `protected-paths` and `summarize` started from the `protected-paths` and `custom-compaction` [examples in pi](https://github.com/earendil-works/pi) (MIT).
+
 ## License
 
-MIT
+[MIT](LICENSE)
