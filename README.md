@@ -71,7 +71,7 @@ The package is one extension, `extensions/claude-kit.ts`, that hooks these pi ev
 1. `resources_discover` adds `<project>/.claude/skills/` to the paths pi searches for skills.
 2. `session_start` scans both rules directories and builds the rules section. A malformed `paths:` value throws an error.
 3. `before_agent_start` adds always-on rules to the system prompt and lists lazy rules with their globs.
-4. `tool_result` appends a lazy rule to the result of a `read`, `edit`, or `write` on a matching file.
+4. `tool_result` appends a lazy rule to the result of a `read`, `edit`, or `write` on a matching file. When another tool made the call (such as `codemode`), the rule is appended to that tool's result.
 5. `session_compact` and `session_tree` clear the record of injected rules.
 
 The project root is the nearest parent directory that contains `.claude` or `.git`. The search stops at your home directory and never uses it as the root. Globs match relative to the project root.
