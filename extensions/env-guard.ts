@@ -22,10 +22,12 @@
  * process.env values whose key looks secret-ish, plus each value's base64 form.
  *
  * Remaining gaps: values shorter than MIN_SECRET_LENGTH; COMMON_VALUE matches;
- * values from files that do not follow env naming, live outside cwd, or lie past
- * the first MAX_SCAN_DIRS directories (nearest first); values transformed before
- * output (hex, reversed, split across lines) other than base64; shell commands
- * the user runs themselves with `!`.
+ * values from files that do not follow env naming, live outside cwd, in SKIP_DIRS
+ * or behind a directory symlink, or lie past the first MAX_SCAN_DIRS directories
+ * (nearest first); values transformed before output (hex, reversed, split across
+ * lines) other than base64; a bare `<name>.env` shell argument with no such file
+ * in cwd (`touch app.env`, `cd .. && cat app.env`); shell commands the user runs
+ * themselves with `!`.
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -109,6 +111,8 @@ function envTokenIsFile(token: string, cwd: string): boolean {
   const target = token.slice(token.lastIndexOf("=") + 1);
   if (normalizeBasename(target).startsWith(".env")) return true;
   if (target.includes("$") || /[*?[]/.test(target)) return true;
+  // Only a bare name can be an identifier; `~/app.env.local` is a path.
+  if (/[\\/]/.test(target)) return true;
   return existsSync(resolve(cwd, target));
 }
 
@@ -173,6 +177,8 @@ function globToRegExp(glob: string): RegExp {
   return re;
 }
 
+// Target of `>`, `>>` or `>|`, but not of `=>` or `->`.
+const REDIRECT_TARGET = /(?<![=-])>\|?\s*["']?([^\s"'`$;|&<>()]+)/g;
 const GLOB_CHARS = /[*?[{]/;
 
 // A glob that could expand to a protected file: .e*, .en*, .?nv, .env{,.example}
@@ -190,6 +196,11 @@ function globTargetsEnv(glob: string): boolean {
 // variable splitting (`.en''v`, `${f}nv`) is not parsed; value redaction covers it.
 function bashTouchesEnv(command: unknown, cwd: string = process.cwd()): boolean {
   if (typeof command !== "string" || command.length === 0) return false;
+
+  // A redirect creates its target, so the file need not exist yet.
+  for (const [, target] of command.matchAll(REDIRECT_TARGET)) {
+    if (isProtectedEnvPath(target)) return true;
+  }
 
   const tokens = command.match(/[^\s"'`$;|&<>()]+/g) ?? [];
   for (const token of tokens) {

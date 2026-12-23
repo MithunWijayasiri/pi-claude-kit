@@ -136,7 +136,7 @@ Protects `.env`, `.env.*` and `*.env` files in two layers:
 `.env.example`, `.env.sample` and `.env.template` stay readable. Run `/env-guard` to see what is protected.
 
 > [!WARNING]
-> This lowers the risk of leaking secrets, but is not a sandbox. It misses values shorter than 8 characters, common ones like `localhost`, values from files outside the working directory or past its first 5,000 folders, and most transformed values. Commands you run yourself with `!` aren't covered.
+> This lowers the risk of leaking secrets, but is not a sandbox. It misses values shorter than 8 characters, common ones like `localhost`, values from files outside the working directory or past its first 5,000 folders, env files in `node_modules`, `.git` or symlinked folders, and most transformed values. Commands you run yourself with `!` aren't covered.
 
 ### protected-paths
 

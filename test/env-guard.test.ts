@@ -36,6 +36,8 @@ test("shell: source identifiers and regexes are allowed", async () => {
 		'grep -rn "process.env.PORT" src',
 		'node -e "console.log(process.env.PORT)"',
 		"node -e 'const vars = process.env; console.log(1)'",
+		"node -e 'const port = () => process.env.PORT'",
+		"grep -rn process.env.PORT src > out.txt 2>&1",
 		'rg "import .* from" src',
 		"ls *.*",
 		"cat .env.example",
@@ -56,6 +58,28 @@ test("shell: env files are blocked", async () => {
 	]) {
 		assert.equal(await blocked("bash", { command }), true, command);
 	}
+});
+
+test("shell: paths and redirect targets are blocked without the file existing", async () => {
+	const { blocked } = await setup();
+	for (const command of [
+		"cat ~/app.env.local",
+		"cat ~/app.env",
+		"type ~\\app.env.local",
+		"run --env-file=../app.env",
+		"printf x > ./app.env.local",
+		"printf x > app.env.local",
+		"printf x >>app.env",
+		'printf x >| "app.env.local"',
+	]) {
+		assert.equal(await blocked("bash", { command }), true, command);
+	}
+});
+
+test("file tools: `~\\` is a literal name on POSIX", { skip: process.platform === "win32" }, async () => {
+	const { cwd, blocked } = await setup();
+	fs.symlinkSync(".env", path.join(cwd, "~\\settings"));
+	assert.equal(await blocked("write", { path: "~\\settings" }), true);
 });
 
 test("shell: a long star run does not backtrack", async () => {
