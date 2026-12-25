@@ -1,0 +1,100 @@
+---
+import { readdirSync } from "node:fs";
+import Compaction from "../components/Compaction";
+import Guards from "../components/Guards";
+import HeaderControls from "../components/HeaderControls";
+import Hero from "../components/Hero";
+import Install from "../components/Install";
+import PageBar from "../components/PageBar";
+import Rules from "../components/Rules";
+import StatusExplorer from "../components/StatusExplorer";
+import Themes from "../components/Themes";
+import Layout from "../layouts/Layout.astro";
+import { REPO } from "../lib/kit";
+import { themeNames } from "../lib/themes";
+
+const extensions = readdirSync("../extensions")
+	.filter((file) => file.endsWith(".ts"))
+	.map((file) => file.replace(".ts", ""));
+const source = (name: string) => `${REPO}/blob/master/extensions/${name}.ts`;
+---
+
+<Layout>
+	<header class="sticky top-0 z-40 bg-background/90 backdrop-blur-sm">
+		<div class="mx-auto flex h-14 max-w-7xl items-center gap-4 px-5 sm:px-8">
+			<HeaderControls client:load themes={themeNames} />
+			<a class="rounded-md px-2 py-1.5 font-medium hover:bg-accent" href={REPO}>GitHub</a>
+		</div>
+	</header>
+
+	<main class="mx-auto max-w-7xl px-5 sm:px-8">
+		<div class="pt-6 pb-20 lg:flex lg:min-h-[calc(100svh-3.5rem)] lg:items-center lg:pt-0 lg:pb-10">
+			<div class="w-full"><Hero client:load /></div>
+		</div>
+
+		<section class="py-14 lg:py-20">
+			<h2>Your .claude folder works in pi</h2>
+			<p class="mt-4 mb-10 max-w-[62ch] text-lg leading-relaxed">
+				<a class="prose-link font-mono text-base" href={source("claude-kit")}>claude-kit</a> loads the skills and rules you already
+				wrote for Claude Code. Rules without paths are always on. Rules with paths arrive the first time pi touches a matching
+				file, once per session, until you compact.
+			</p>
+			<Rules client:visible />
+		</section>
+
+		<section class="py-14 lg:py-20">
+			<h2>Three guards. Try to get past them.</h2>
+			<p class="mt-4 mb-10 max-w-[62ch] text-lg leading-relaxed">
+				Pick a call and see what comes back. The guards lower the risk of an accident, but they aren't a sandbox: the{" "}
+				<a class="prose-link" href={`${REPO}#env-guard`}>known gaps</a> are listed in the README.
+			</p>
+			<Guards client:visible />
+		</section>
+
+		<section class="py-14 lg:py-20">
+			<h2>A footer that answers the next question</h2>
+			<p class="mt-4 mb-10 max-w-[62ch] text-lg leading-relaxed">
+				<a class="prose-link font-mono text-base" href={source("statusline-pi")}>statusline-pi</a> puts context, cost, speed and git
+				state in two lines. Point at any part to see what it means.<span class="hidden md:inline"> The bar at the bottom of this page
+				is one too, and scrolling fills its context.</span>
+			</p>
+			<StatusExplorer client:visible />
+		</section>
+
+		<section class="py-14 lg:py-20">
+			<h2>Compact without losing the thread</h2>
+			<p class="mt-4 mb-10 max-w-[62ch] text-lg leading-relaxed">
+				<a class="prose-link font-mono text-base" href={source("summarize")}>summarize</a> replaces the summary pi writes when a
+				session gets long. It asks for every message you sent, each error and its fix, and what is still pending. If it fails, pi's
+				own summary is used.
+			</p>
+			<Compaction client:visible />
+		</section>
+
+		<section class="py-14 lg:py-20">
+			<h2>Four dark themes</h2>
+			<p class="mt-4 mb-10 max-w-[62ch] text-lg leading-relaxed">
+				Pick one and this page wears it. In pi, open <code class="text-base">/settings</code> and select Theme.
+			</p>
+			<Themes client:visible themes={themeNames} />
+		</section>
+
+		<section class="py-14 lg:py-20" id="install">
+			<h2>Take all of it, or only what you need</h2>
+			<p class="mt-4 mb-10 max-w-[62ch] text-lg leading-relaxed">
+				Extensions run code on your machine, so <a class="prose-link" href={`${REPO}/tree/master/extensions`}>read them</a> before you
+				install.
+			</p>
+			<Install client:visible extensions={extensions} themes={themeNames} />
+		</section>
+	</main>
+
+	<footer class="mx-auto max-w-7xl px-5 pt-10 pb-28 text-muted-foreground sm:px-8">
+		<p class="max-w-[72ch] leading-relaxed">
+			<code>statusline-pi</code> comes from <a class="prose-link" href="https://github.com/luongnv89/pi-extensions">luongnv89/pi-extensions</a>.{" "}
+			<code>protected-paths</code> and <code>summarize</code> started from <a class="prose-link" href="https://github.com/earendil-works/pi">examples in pi</a>.{" "}
+			Everything is <a class="prose-link" href={`${REPO}/blob/master/LICENSE`}>MIT licensed</a>.
+		</p>
+	</footer>
+	<PageBar client:idle />
+</Layout>
