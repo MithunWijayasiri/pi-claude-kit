@@ -1,0 +1,33 @@
+---
+import fontUrl from "@fontsource-variable/recursive/files/recursive-latin-full-normal.woff2?url";
+import { themeCss } from "../lib/themes";
+import "../styles/global.css";
+
+const title = "pi-kit: extensions and themes for pi";
+const description =
+	"Six extensions and four themes for the pi coding agent. Flip one switch to compare a session with and without them.";
+const image = "https://raw.githubusercontent.com/MithunWijayasiri/pi-kit/master/.github/banner.png";
+---
+
+<!doctype html>
+<html lang="en" data-kit="off" data-theme="pi-dark">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		<link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+		<link rel="icon" type="image/svg+xml" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/favicon.svg`} />
+		<link rel="preload" href={fontUrl} as="font" type="font/woff2" crossorigin />
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
+		<meta property="og:image" content={image} />
+		<meta name="twitter:card" content="summary_large_image" />
+		<style is:global is:inline set:html={themeCss}></style>
+		<noscript><style is:inline>.invisible { visibility: visible !important; }</style></noscript>
+	</head>
+	<body>
+		<slot />
+	</body>
+</html>

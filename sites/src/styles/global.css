@@ -1,0 +1,139 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/recursive/full.css";
+
+@theme inline {
+	--font-sans: "Recursive Variable", system-ui, sans-serif;
+	--font-mono: "Recursive Variable", ui-monospace, monospace;
+
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--foreground);
+	--color-popover: var(--foreground);
+	--color-popover-foreground: var(--background);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--background);
+	--color-secondary: var(--card);
+	--color-secondary-foreground: var(--foreground);
+	--color-muted: var(--card);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--foreground);
+	--color-destructive: var(--pi-error);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--primary);
+
+	/* Straight from the active pi theme, so a nested [data-theme] recolors its subtree. */
+	--color-pi-page: var(--pi-page-bg);
+	--color-pi-card: var(--pi-card-bg);
+	--color-pi-text: var(--pi-text);
+	--color-pi-muted: var(--pi-muted);
+	--color-pi-accent: var(--pi-accent);
+	--color-pi-success: var(--pi-success);
+	--color-pi-warning: var(--pi-warning);
+	--color-pi-error: var(--pi-error);
+	--color-pi-link: var(--pi-md-link);
+	--color-pi-heading: var(--pi-md-heading);
+	--color-pi-code: var(--pi-md-code);
+	--color-pi-user: var(--pi-user-message-text);
+	--color-pi-user-bg: var(--pi-user-message-bg);
+	--color-pi-tool: var(--pi-tool-title);
+	--color-pi-output: var(--pi-tool-output);
+	--color-pi-ok-bg: var(--pi-tool-success-bg);
+	--color-pi-error-bg: var(--pi-tool-error-bg);
+	--color-pi-rule: var(--pi-custom-message-label);
+	--color-pi-rule-bg: var(--pi-custom-message-bg);
+
+	--radius-sm: 3px;
+	--radius-md: 5px;
+	--radius-lg: 7px;
+	--radius-xl: 10px;
+}
+
+:root {
+	--background: var(--pi-page-bg);
+	--foreground: var(--pi-text);
+	--card: var(--pi-card-bg);
+	--primary: var(--pi-accent);
+	--accent: var(--pi-selected-bg);
+	--muted-foreground: var(--pi-muted);
+	--border: color-mix(in oklab, var(--pi-text) 16%, var(--pi-page-bg));
+	--input: color-mix(in oklab, var(--pi-text) 45%, var(--pi-page-bg));
+	--radius: 7px;
+	--casl: 0;
+	color-scheme: dark;
+}
+
+/* Turning the kit on loosens the typeface along with the colors. */
+[data-kit="on"] {
+	--casl: 1;
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring;
+	}
+	html {
+		scroll-padding-top: 5rem;
+		scrollbar-color: var(--pi-scrollbar-thumb) var(--pi-scrollbar-track);
+	}
+	body {
+		@apply bg-background font-sans text-foreground antialiased;
+		font-variation-settings: "MONO" 0, "CASL" 0;
+	}
+	code,
+	pre,
+	.font-mono {
+		font-variation-settings: "MONO" 1, "CASL" 0;
+	}
+	h2 {
+		@apply text-3xl leading-tight font-extrabold tracking-tight text-balance sm:text-4xl;
+		font-variation-settings: "MONO" 0, "CASL" var(--casl);
+	}
+	button:not(:disabled),
+	label {
+		cursor: pointer;
+	}
+}
+
+@utility prose-link {
+	@apply text-pi-link underline decoration-1 underline-offset-4 hover:decoration-2;
+}
+
+.glyph {
+	display: inline-block;
+	font-variation-settings:
+		"MONO" 1,
+		"CASL" var(--casl),
+		"wght" calc(420 + var(--casl) * 500 - var(--near, 0) * var(--casl) * 480),
+		"slnt" calc(var(--near, 0) * var(--casl) * -15);
+	transition: font-variation-settings 260ms ease-out;
+}
+
+/* The new state spreads out from whatever was clicked. */
+::view-transition-old(root) {
+	animation: none;
+}
+::view-transition-new(root) {
+	animation: wash 700ms cubic-bezier(0.3, 0, 0.2, 1);
+}
+@keyframes wash {
+	from {
+		clip-path: circle(0 at var(--wash-x) var(--wash-y));
+	}
+	to {
+		clip-path: circle(var(--wash-r) at var(--wash-x) var(--wash-y));
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		transition-duration: 0ms !important;
+		animation-duration: 0ms !important;
+	}
+}
