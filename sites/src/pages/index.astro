@@ -20,7 +20,7 @@ const source = (name: string) => `${REPO}/blob/master/extensions/${name}.ts`;
 ---
 
 <Layout>
-	<header class="sticky top-0 z-40 bg-background/90 backdrop-blur-sm" id="top">
+	<header class="sticky top-0 z-40 bg-background/90 backdrop-blur-sm">
 		<div class="mx-auto flex h-14 max-w-7xl items-center gap-4 px-5 sm:px-8">
 			<HeaderControls client:load themes={themeNames} />
 			<a class="rounded-md px-2 py-1.5 font-medium hover:bg-accent" href={REPO}>GitHub</a>

@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useRef } from "react";
 import { Switch } from "@/components/ui/switch";
 import { $heroVisible, $kit, $theme, setKit, setTheme, useShared } from "@/lib/kit";
@@ -11,29 +11,31 @@ export default function HeaderControls({ themes }: { themes: string[] }) {
 
 	return (
 		<div className="flex flex-1 items-center justify-between gap-4">
-			<AnimatePresence initial={false}>
-				{!heroVisible && (
-					<motion.div
-						initial={{ opacity: 0, y: -12 }}
-						animate={{ opacity: 1, y: 0 }}
-						exit={{ opacity: 0, y: -12 }}
-						className="flex items-center text-2xl leading-none font-extrabold"
-					>
-						<a href="#top" aria-label="Back to top">
-							pi
-						</a>
-						<Switch
-							ref={switchRef}
-							size="hero"
-							className="mx-1 mt-1"
-							aria-label="Use pi-kit"
-							checked={kit}
-							onCheckedChange={(on) => setKit(on, switchRef.current)}
-						/>
-						<span aria-hidden="true">kit</span>
-					</motion.div>
-				)}
-			</AnimatePresence>
+			<MotionConfig reducedMotion="user">
+				<AnimatePresence initial={false}>
+					{!heroVisible && (
+						<motion.div
+							initial={{ opacity: 0, y: -12 }}
+							animate={{ opacity: 1, y: 0 }}
+							exit={{ opacity: 0, y: -12 }}
+							className="flex items-center text-2xl leading-none font-extrabold"
+						>
+							<a href="#top" aria-label="Back to top">
+								pi
+							</a>
+							<Switch
+								ref={switchRef}
+								size="hero"
+								className="mx-1 mt-1"
+								aria-label="Use pi-kit"
+								checked={kit}
+								onCheckedChange={(on) => setKit(on, switchRef.current)}
+							/>
+							<span aria-hidden="true">kit</span>
+						</motion.div>
+					)}
+				</AnimatePresence>
+			</MotionConfig>
 			<div className="ml-auto flex items-center gap-1" role="group" aria-label="Theme">
 				{themes.map((name) => (
 					<button

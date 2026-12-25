@@ -95,13 +95,14 @@ const FRAMES = 14;
 function Redacting({ secret }: { secret: string }) {
 	const [frame, setFrame] = useState(0);
 	useEffect(() => {
+		if (frame === FRAMES) return;
 		if (prefersReducedMotion()) {
 			setFrame(FRAMES);
 			return;
 		}
-		const timer = setInterval(() => setFrame((f) => Math.min(f + 1, FRAMES)), 45);
-		return () => clearInterval(timer);
-	}, []);
+		const timer = setTimeout(() => setFrame(frame + 1), 45);
+		return () => clearTimeout(timer);
+	}, [frame]);
 
 	const progress = frame / FRAMES;
 	const length = Math.round(secret.length + (MASK.length - secret.length) * progress);

@@ -4,12 +4,13 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 export function CopyLine({ text, className }: { text: string; className?: string }) {
-	const [copied, setCopied] = useState(false);
+	const [copiedText, setCopiedText] = useState<string>();
+	const copied = copiedText === text;
 	useEffect(() => {
-		if (!copied) return;
-		const timer = setTimeout(() => setCopied(false), 1800);
+		if (copiedText === undefined) return;
+		const timer = setTimeout(() => setCopiedText(undefined), 1800);
 		return () => clearTimeout(timer);
-	}, [copied]);
+	}, [copiedText]);
 
 	return (
 		<div className={cn("flex items-start gap-2 rounded-lg border bg-card py-1.5 pr-1.5 pl-4", className)}>
@@ -20,7 +21,7 @@ export function CopyLine({ text, className }: { text: string; className?: string
 				aria-label={copied ? "Copied" : "Copy"}
 				onClick={async () => {
 					await navigator.clipboard.writeText(text);
-					setCopied(true);
+					setCopiedText(text);
 				}}
 			>
 				{copied ? <CheckIcon className="text-pi-success" /> : <CopyIcon />}

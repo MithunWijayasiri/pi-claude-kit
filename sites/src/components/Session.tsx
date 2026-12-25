@@ -118,7 +118,7 @@ function Typed({ text, elapsed, charMs }: { text: string; elapsed: number; charM
 	);
 }
 
-export function Session({ kit, onFinished }: { kit: boolean; onFinished: () => void }) {
+export function Session({ kit, onFinished, onReplay }: { kit: boolean; onFinished: () => void; onReplay: () => void }) {
 	const blocks = kit ? WITH_KIT : WITHOUT_KIT;
 	const { starts, end } = schedule(blocks);
 	const [replays, setReplays] = useState(0);
@@ -128,6 +128,11 @@ export function Session({ kit, onFinished }: { kit: boolean; onFinished: () => v
 	useEffect(() => {
 		if (finished) onFinished();
 	}, [finished]);
+
+	const replay = () => {
+		onReplay();
+		setReplays(replays + 1);
+	};
 
 	return (
 		<section aria-label={`Example session ${kit ? "with" : "without"} pi-kit`} className="min-w-0">
@@ -173,7 +178,7 @@ export function Session({ kit, onFinished }: { kit: boolean; onFinished: () => v
 						? "Fixed. The model saw no secrets, and your payments rule applied."
 						: "Fixed. But two secrets are now in the model's context, and your payments rule never loaded."}
 				</p>
-				<Button variant="ghost" className="w-24 justify-start" onClick={finished ? () => setReplays(replays + 1) : skip}>
+				<Button variant="ghost" className="w-24 justify-start" onClick={finished ? replay : skip}>
 					{finished ? <RotateCcwIcon /> : <FastForwardIcon />}
 					{finished ? "Replay" : "Skip"}
 				</Button>

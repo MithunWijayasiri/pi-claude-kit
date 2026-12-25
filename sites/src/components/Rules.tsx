@@ -84,9 +84,11 @@ export default function Rules() {
 										<span className="mt-3 block font-sans text-sm text-muted-foreground">
 											{!kit
 												? "No rule arrives. pi doesn't read .claude/rules by itself."
-												: file.rule
-													? `${file.rule} is already in this session, so it isn't sent twice.`
-													: "No rule matches this file."}
+												: !file.rule
+													? "No rule matches this file."
+													: delivered.includes(file.rule)
+														? `${file.rule} is already in this session, so it isn't sent twice.`
+														: `Read the file again to get ${file.rule}.`}
 										</span>
 									)}
 								</ToolBlock>

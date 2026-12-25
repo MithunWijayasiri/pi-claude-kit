@@ -74,7 +74,7 @@ export default function StatusExplorer() {
 					<BuiltInFooter />
 				)}
 			</div>
-			<p className="mt-4 min-h-[5.5rem] max-w-[62ch] text-lg leading-snug sm:min-h-14">
+			<p className="mt-4 min-h-[5.5rem] max-w-[62ch] text-lg leading-snug sm:min-h-14" aria-live="polite">
 				{kit ? EXPLAIN[active] : "This is pi's built-in footer. Turn the kit on to replace it."}
 			</p>
 		</div>

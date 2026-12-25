@@ -74,7 +74,7 @@ export default function Hero() {
 				</p>
 				<CopyLine className="mt-8" text={`pi install ${SOURCE}`} />
 			</div>
-			<Session key={String(kit)} kit={kit} onFinished={() => setIntroDone(true)} />
+			<Session key={String(kit)} kit={kit} onFinished={() => setIntroDone(true)} onReplay={() => setIntroPending(false)} />
 		</div>
 	);
 }
